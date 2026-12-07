@@ -52,8 +52,10 @@
       <h2>Upload inventory CSV</h2>
       <form method="post" action="/upload" enctype="multipart/form-data" class="stack">
         <input type="file" name="file" accept=".csv" required>
-        <label class="check"><input type="checkbox" name="replace" value="1"> Replace all existing items and clear history</label>
-        <button class="btn primary">Upload and run forecast</button>
+        <div class="stack">
+          <button type="submit" class="btn primary">Upload &amp; Merge</button>
+          <button type="submit" name="replace" value="1" class="btn">Replace all existing items and clear history</button>
+        </div>
       </form>
       <p class="hint">Required columns: <code>sku</code>, <code>current_stock</code>, <code>avg_daily_sales</code>.
         Optional: item_name, category, size, color, price, lead_time_days, discount, promo.
