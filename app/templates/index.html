@@ -1,0 +1,231 @@
+{% macro days(v) %}{% if v >= 365 %}365+{% else %}{{ '%.1f'|format(v) }}{% endif %}{% endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StockPulse Lite: vendor inventory dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">StockPulse <span>Lite</span></div>
+  <div class="top-actions">
+    <span class="date">Store date <b>{{ day.strftime('%a, %d %b %Y') }}</b></span>
+    <form method="post" action="/next-day"><button class="btn primary" title="Simulate a day of sales and deliveries">Advance one day</button></form>
+    <form method="post" action="/load-sample" onsubmit="return confirm('Reset everything to the sample data?');"><button class="btn ghost">Reset to sample data</button></form>
+  </div>
+</header>
+
+<main>
+  {% if msg %}<div class="flash {{ level }}" role="status">{{ msg }}</div>{% endif %}
+
+  <section class="kpis" aria-label="Store health">
+    <div class="kpi">
+      <div class="kpi-label">Total active SKUs</div>
+      <div class="kpi-value">{{ kpis.total }}</div>
+      <div class="kpi-sub">{{ '{:,}'.format(kpis.stock_units) }} units on hand, worth {{ kpis.stock_value|inr }}</div>
+    </div>
+    <div class="kpi alert">
+      <div class="kpi-label">Critical low-stock alerts</div>
+      <div class="kpi-value">{{ kpis.critical }}</div>
+      <div class="kpi-sub">Will sell out before a new shipment can arrive{% if kpis.watch %}; {{ kpis.watch }} more on watch{% endif %}</div>
+    </div>
+    <div class="kpi slow">
+      <div class="kpi-label">Slow-moving / overstocked</div>
+      <div class="kpi-value">{{ kpis.slow }}</div>
+      <div class="kpi-sub">{{ kpis.slow_capital|inr }} of stock tied up</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Estimated weekly unit sales</div>
+      <div class="kpi-value">{{ '{:,}'.format(kpis.weekly) }}</div>
+      <div class="kpi-sub">ML forecast for the next 7 days</div>
+    </div>
+  </section>
+
+  <section class="grid2">
+    <div class="card">
+      <h2>Upload inventory CSV</h2>
+      <form method="post" action="/upload" enctype="multipart/form-data" class="stack">
+        <input type="file" name="file" accept=".csv" required>
+        <label class="check"><input type="checkbox" name="replace" value="1"> Replace all existing items and clear history</label>
+        <button class="btn primary">Upload and run forecast</button>
+      </form>
+      <p class="hint">Required columns: <code>sku</code>, <code>current_stock</code>, <code>avg_daily_sales</code>.
+        Optional: item_name, category, size, color, price, lead_time_days, discount, promo.
+        <a href="/sample.csv">Download the sample file</a></p>
+    </div>
+
+    <div class="card">
+      <h2>Log a sale or restock</h2>
+      <form method="post" action="/simulate" class="row-form">
+        <select name="sku" required aria-label="SKU">
+          {% for i in items|sort(attribute='sku') %}<option value="{{ i.sku }}">{{ i.sku }} ({{ i.current_stock }} in stock)</option>{% endfor %}
+        </select>
+        <select name="action" aria-label="Action"><option value="sale">Sold</option><option value="restock">Restocked</option></select>
+        <input type="number" name="qty" value="1" min="1" aria-label="Quantity" required>
+        <button class="btn primary">Log it</button>
+      </form>
+      <p class="hint">Record what happened today and watch stock, forecasts and alerts update.</p>
+    </div>
+  </section>
+
+  <section class="grid2">
+    <div class="card">
+      <h2>Reorder queue <span class="count">{{ queue|length }}</span></h2>
+      {% if queue %}
+      <div class="scroll tall">
+      <table class="tbl compact">
+        <thead><tr><th>Item</th><th class="num">In stock</th><th class="num">Runs out in</th><th class="num">Order</th><th></th></tr></thead>
+        <tbody>
+        {% for i in queue %}
+        <tr>
+          <td><b>{{ i.sku }}</b><div class="sub">{{ i.item_name }}, {{ i.size }}, {{ i.color }}</div></td>
+          <td class="num">{{ i.current_stock }}</td>
+          <td class="num">{{ days(i.days_left) }} d<div class="sub">lead time {{ i.lead_time_days }} d</div></td>
+          <td class="num"><b>{{ i.reorder_qty }}</b></td>
+          <td class="right"><form method="post" action="/reorder/{{ i.sku|urlencode }}"><button class="btn sm {{ 'danger' if i.status == 'Critical' else 'primary' }}">Mark reordered</button></form></td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% else %}<p class="empty">Nothing needs reordering. Every item has enough stock for its supplier lead time.</p>{% endif %}
+
+      {% if ordered %}
+      <h3>On order</h3>
+      <table class="tbl compact"><tbody>
+        {% for i in ordered %}
+        <tr><td><b>{{ i.sku }}</b><div class="sub">{{ i.action }}</div></td>
+            <td class="right"><form method="post" action="/receive/{{ i.sku|urlencode }}"><button class="btn sm">Receive stock</button></form></td></tr>
+        {% endfor %}
+      </tbody></table>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <h2>Slow movers and dead stock <span class="count">{{ slow|length }}</span></h2>
+      {% if slow %}
+      <div class="scroll tall">
+      <table class="tbl compact">
+        <thead><tr><th>Item</th><th class="num">In stock</th><th class="num">Forecast / wk</th><th class="num">Cash tied up</th></tr></thead>
+        <tbody>
+        {% for i in slow %}
+        <tr>
+          <td><b>{{ i.sku }}</b><div class="sub">{{ i.item_name }}, {{ i.size }}, {{ i.color }}</div></td>
+          <td class="num">{{ i.current_stock }}</td>
+          <td class="num">{{ '%.1f'|format(i.predicted_7d) }}</td>
+          <td class="num">{{ (i.current_stock * i.price)|inr }}<div class="sub">{{ days(i.days_left) }} days of cover</div></td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      <p class="hint">These sizes and colors sell slowly. Hold reorders, bundle them or run a markdown.</p>
+      {% else %}<p class="empty">No slow movers right now. Nothing has more than {{ 60 }} days of cover.</p>{% endif %}
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>How stock is moving</h2>
+      <div class="seg" role="tablist">
+        <a href="/?view=daily" class="{{ 'on' if view == 'daily' }}">Daily, last 30 days</a>
+        <a href="/?view=monthly" class="{{ 'on' if view == 'monthly' }}">Monthly, last 6 months</a>
+      </div>
+    </div>
+    <div class="legend">
+      <span><i class="sw sold"></i>Units sold <b>{{ '{:,}'.format(chart_sold) }}</b></span>
+      <span><i class="sw recv"></i>Units received <b>{{ '{:,}'.format(chart_recv) }}</b></span>
+    </div>
+    {{ chart }}
+    <div class="grid2 inner">
+      <div>
+        <h3>Top sellers, last 30 days</h3>
+        <table class="tbl compact"><tbody>
+          {% for m in movers %}
+          <tr><td><b>{{ m.sku }}</b><div class="sub">{{ m.item_name }}, {{ m.size }}, {{ m.color }}</div></td>
+              <td class="num">{{ m.sold }} sold</td>
+              <td class="right"><span class="badge {{ m.status|lower }}">{{ m.status }}</span></td></tr>
+          {% endfor %}
+        </tbody></table>
+      </div>
+      <div>
+        <h3>Recent stock movements</h3>
+        <table class="tbl compact"><tbody>
+          {% for e in events %}
+          <tr><td>{{ e.day[5:] }}</td>
+              <td><span class="ev {{ e.type|lower }}">{{ e.type|capitalize }}</span></td>
+              <td><b>{{ e.sku }}</b></td>
+              <td class="num">{% if e.type == 'SALE' %}-{{ e.qty }}{% elif e.type == 'REORDER' %}{{ e.qty }} on order{% else %}{{ '%+d'|format(e.qty) }}{% endif %}</td>
+              <td class="num sub">{% if e.stock_after is not none %}{{ e.stock_after }} left{% endif %}</td></tr>
+          {% endfor %}
+        </tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Inventory and ML forecast</h2>
+      <div class="filters">
+        <input id="q" type="search" placeholder="Search SKU, item, size or color" aria-label="Search inventory">
+        <select id="f" aria-label="Filter by status">
+          <option value="">All statuses</option>
+          <option>Critical</option><option>Watch</option><option>Ordered</option><option>Healthy</option><option>Overstock</option>
+        </select>
+      </div>
+    </div>
+    <div class="scroll">
+    <table class="tbl" id="inv">
+      <thead><tr>
+        <th>SKU and item</th><th class="num">Current stock</th><th class="num">ML 7-day forecast</th>
+        <th class="num">Days until stockout</th><th>Status</th><th class="num">Suggested reorder</th><th></th>
+      </tr></thead>
+      <tbody>
+      {% for i in items %}
+      <tr data-status="{{ i.status }}" data-search="{{ (i.sku ~ ' ' ~ i.item_name ~ ' ' ~ i.category ~ ' ' ~ i.size ~ ' ' ~ i.color)|lower }}">
+        <td><b>{{ i.sku }}</b><div class="sub">{{ i.item_name }}, {{ i.category }}, size {{ i.size }}, {{ i.color }}</div></td>
+        <td class="num">{{ i.current_stock }}</td>
+        <td class="num">{{ '%.1f'|format(i.predicted_7d) }}<div class="sub">{{ '%.1f'|format(i.avg7) }}/day lately</div></td>
+        <td class="num">{{ days(i.days_left) }}</td>
+        <td><span class="badge {{ i.status|lower }}">{{ i.status }}</span><div class="sub">{{ i.action }}</div></td>
+        <td class="num">{% if i.reorder_qty %}<b>{{ i.reorder_qty }}</b>{% else %}<span class="sub">none</span>{% endif %}</td>
+        <td class="right acts">
+          {% if i.pending_qty %}
+            <form method="post" action="/receive/{{ i.sku|urlencode }}"><button class="btn sm">Receive stock</button></form>
+          {% elif i.reorder_qty %}
+            <form method="post" action="/reorder/{{ i.sku|urlencode }}"><button class="btn sm primary">Mark reordered</button></form>
+          {% endif %}
+          <form method="post" action="/simulate"><input type="hidden" name="sku" value="{{ i.sku }}"><input type="hidden" name="action" value="sale"><input type="hidden" name="qty" value="1"><button class="btn sm ghost" title="Log one sale">Sell 1</button></form>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="empty">No inventory yet. Upload a CSV above or reset to the sample data.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <p id="none" class="empty" hidden>No items match that search.</p>
+  </section>
+</main>
+
+<script>
+  const q = document.getElementById('q'), f = document.getElementById('f');
+  function applyFilter() {
+    const t = q.value.trim().toLowerCase(), s = f.value;
+    let shown = 0;
+    document.querySelectorAll('#inv tbody tr[data-status]').forEach(r => {
+      const ok = r.dataset.search.includes(t) && (!s || r.dataset.status === s);
+      r.hidden = !ok; if (ok) shown++;
+    });
+    document.getElementById('none').hidden = shown > 0;
+  }
+  q.addEventListener('input', applyFilter); f.addEventListener('change', applyFilter);
+</script>
+</body>
+</html>
