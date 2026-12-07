@@ -61,26 +61,36 @@ def index(request: Request, view: str = "daily", msg: str = "", level: str = "ok
     return templates.TemplateResponse(request, "index.html", ctx)
 
 
+MAX_CSV_BYTES = 25_000_000  # 25 MB
+
+
 @app.post("/upload")
 async def upload(file: UploadFile = File(...), replace: str = Form("")):
-    if not (file.filename or "").lower().endswith(".csv"):
-        return back("Please choose a .csv file.", "err")
-    content = await file.read()
-    if len(content) > 5_000_000:
-        return back("That file is over 5 MB. Please upload a smaller CSV.", "err")
-    try:
-        df = db.normalize_csv(pd.read_csv(io.BytesIO(content), encoding_errors="replace"))
-    except ValueError as e:
-        return back(str(e), "err")
-    except Exception:  # noqa: BLE001
-        return back("Could not read that file as a CSV. Check the delimiter and header row.", "err")
-    with db.get_conn() as conn:
-        if replace:
-            db.reset_all(conn)
-        added, updated = db.upsert_inventory(conn, df)
-        db.refresh_predictions(conn)
-    return back(f"Imported {len(df)} rows ({added} new, {updated} updated). Forecasts are refreshed.")
-
+  if not (file.filename or "").lower().endswith(".csv"):
+    return back("Please choose a .csv file.", "err")
+  content = await file.read()
+  if len(content) > MAX_CSV_BYTES:
+    return back("That file is over 25 MB. Please upload a smaller CSV.", "err")
+  try:
+    df = db.normalize_csv(
+        pd.read_csv(io.BytesIO(content), encoding_errors="replace")
+    )
+  except ValueError as e:
+    return back(str(e), "err")
+  except Exception:  # noqa: BLE001
+    return back(
+        "Could not read that file as a CSV. Check the delimiter and header row.",
+        "err",
+    )
+  with db.get_conn() as conn:
+    if replace:
+      db.reset_all(conn)
+    added, updated = db.upsert_inventory(conn, df)
+    db.refresh_predictions(conn)
+  return back(
+      f"Imported {len(df)} rows ({added} new, {updated} updated). Forecasts are"
+      " refreshed."
+  )
 
 @app.post("/simulate")
 def simulate(sku: str = Form(...), action: str = Form("sale"), qty: int = Form(1)):
