@@ -159,10 +159,3 @@ You can also retrain locally:
 python -m app.ml_model --kaggle path/to/retail_store_inventory.csv
 ```
 
-
-
----
-
-## License
-
-Add a license of your choice (for example, MIT) before sharing publicly.
