@@ -89,7 +89,6 @@ The reorder and status thresholds are at the top of `app/ml_model.py` and are ea
 | Model storage | Joblib (`model.joblib`) |
 | Database | SQLite |
 | Model training | Kaggle notebook (Retail Store Inventory Forecasting Dataset) |
-| IDE | PyCharm with a Python virtual environment |
 
 ---
 
@@ -113,7 +112,7 @@ The Kaggle training script is included separately and is meant to be pasted into
 
 ---
 
-## Run it locally (PyCharm)
+## Run it locally
 
 1. Open the `stockpulse_lite` folder in PyCharm.
 2. Create a virtual environment (venv) for the project.
