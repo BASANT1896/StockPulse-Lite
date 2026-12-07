@@ -159,18 +159,7 @@ You can also retrain locally:
 python -m app.ml_model --kaggle path/to/retail_store_inventory.csv
 ```
 
-Weather and competitor price are left out on purpose, because a vendor cannot supply them in a stock CSV. By default the script trains on all categories for more data. Set `ONLY_CLOTHING = True` in the script to train on clothing only.
 
----
-
-## Good to know
-
-- **Forecasts are estimates.** They help you decide what to reorder, but they will not be right every time.
-- **The bundled `model.joblib` is a demo model**, trained on generated data with the same shape as the Kaggle dataset.
-- **The sample sales history is generated.** The numbers are not real until you upload your own file.
-- **Accuracy on the real Kaggle dataset has not been tested here.** The training script prints its error next to a plain 30-day-average baseline when you run it. If the gap is small, that is an honest result, not a bug.
-- If you see a scikit-learn version warning after loading a Kaggle-trained model, retrain locally with the command above.
-- Until the model has your own sales history, it relies on the `avg_daily_sales` number in your CSV.
 
 ---
 
